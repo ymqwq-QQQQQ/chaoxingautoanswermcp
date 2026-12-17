@@ -1,0 +1,42 @@
+# --- Secrets & local environment ---
+.env
+.env.*
+!.env.example
+*.secret
+*.pem
+
+# --- Local runtime data / cookies / caches ---
+.mcp-test-data/
+.data/
+*.cookies.json
+cookies.json
+chaoxing_cookies.json
+chaoxing-mcp-cache.json
+jobs/
+images/
+*.log
+
+# --- Virtual env & Python bytecode ---
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+wheels/
+
+# --- Tooling caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Editors / OS ---
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

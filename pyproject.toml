@@ -1,0 +1,14 @@
+[project]
+name = "chaoxing-mcp"
+version = "0.1.0"
+description = "MCP server for Chaoxing (i.chaoxing.com / mooc1 / mooc2) courses, chapters, quizzes"
+requires-python = ">=3.11"
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "fonttools>=4.69.1",
+    "httpx>=0.29.0",
+    "lxml>=6.2.1",
+    "mcp>=2.3.0",
+    "numpy>=2.4.6",
+    "pillow>=13.0.0",
+]

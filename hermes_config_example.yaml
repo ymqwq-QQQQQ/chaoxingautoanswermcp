@@ -1,0 +1,32 @@
+# Hermes Agent (config.yaml) example for chaoxing-mcp-server.
+# Replace <PROJECT_DIR> with the absolute path of your clone, using forward slashes:
+#   Windows:     C:/Users/<you>/chaoxing-mcp-server
+#   macOS/Linux: /home/<you>/chaoxing-mcp-server
+#
+# Register with the CLI (preferred over editing config.yaml by hand):
+#   hermes config set mcp_servers.chaoxing.command "<PROJECT_DIR>/.venv/Scripts/python.exe"
+#   hermes config set mcp_servers.chaoxing.args '["<PROJECT_DIR>/server.py"]'
+#   hermes config set mcp_servers.chaoxing.timeout 300
+#   hermes config set mcp_servers.chaoxing.connect_timeout 60
+#   hermes config set mcp_servers.chaoxing.env.CX_DATA_DIR "<HOME>/.chaoxing-mcp"
+#   hermes mcp test chaoxing
+# (macOS/Linux python path is .venv/bin/python instead of .venv/Scripts/python.exe)
+#
+# MCP servers connect at Hermes startup: restart Hermes / open a new session
+# after changing this config.  Secrets stay in <PROJECT_DIR>/.env, not here.
+mcp_servers:
+  chaoxing:
+    command: "<PROJECT_DIR>/.venv/Scripts/python.exe"
+    args: ["<PROJECT_DIR>/server.py"]
+    env:
+      CX_DATA_DIR: "<HOME>/.chaoxing-mcp"
+      # Optional overrides of .env values (do NOT put API keys here unless you
+      # really want them in Hermes' config file):
+      # LLM_BASE_URL: "http://127.0.0.1:11434/v1"
+      # LLM_MODEL: "qwen2.5:7b"
+      # CX_MIN_INTERVAL: "0.25"
+    timeout: 300
+    connect_timeout: 60
+# Alternative without a venv path:
+#   command: "uv"
+#   args: ["run", "--directory", "<PROJECT_DIR>", "server.py"]
