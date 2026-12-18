@@ -41,6 +41,11 @@ INSTRUCTIONS = """\
 5. 强制汇报规则：每完成一个任务点，必须立即把该任务点的 progress_line（已完成第 X/Y 个、名称、状态、剩余数）转告用户，
    不要等全部任务点结束后才汇报。遇到失败/不支持的任务点（如视频、文档）要如实说明原因。
 6. 仅想先看题不提交：get_quiz 或 solve_task_point(auto_submit=false)。
+7. 作业（与章节同级的「作业」栏目）：查未完成情况用 list_homework（course_title 留空=扫描全部未结束课程；
+   每条作业状态为 completed=已完成/待批阅、pending=未完成仍可提交、expired=未完成但时间已结束）。
+8. 自动做作业用 solve_homework：只自动作答选择题与填空题（单选/多选/判断/填空）。若作业含大题/主观题，
+   不会自动作答，结果里的 big_questions / big_questions_text 是标准回传的题目要求，必须转告用户并说明需手动完成
+   （如写作业纸、拍照上传）。默认 submit='auto'：全是客观题则自动提交；含大题时只暂存客观题答案，由用户完成后提交。
 """
 
 mcp = MCPServer(name="chaoxing", instructions=INSTRUCTIONS)
@@ -262,6 +267,45 @@ async def cancel_advance_job(job_id: str) -> str:
         c = get_client()
         data = await asyncio.to_thread(c.cancel_job, job_id)
         data["ok"] = True
+        return _dumps(data)
+    except Exception as exc:
+        return _error(str(exc))
+
+
+# ----------------------------------------------------------------------
+# homework (作业) tools
+# ----------------------------------------------------------------------
+@mcp.tool(description=(
+    "检查某门课或全部未结束课程「作业」栏目（与章节同级）的完成情况：每条作业分为 "
+    "completed=已完成/待批阅、pending=未完成（仍可提交）、expired=未完成但时间已结束（已截止）。"
+    "course_title 留空 = 扫描全部课程；传入课程标题（支持模糊匹配）= 只查该课程。"
+    "include_completed=false 时 items 只列出未完成与已截止的作业（counts 仍包含全部数量）。"
+))
+async def list_homework(course_title: str = "", include_completed: bool = False, refresh: bool = False) -> str:
+    try:
+        c = get_client()
+        data = await asyncio.to_thread(c.homework.list_homework, course_title, bool(include_completed), bool(refresh))
+        return _dumps(data)
+    except Exception as exc:
+        return _error(str(exc))
+
+
+@mcp.tool(description=(
+    "【作业自动作答】自动完成某门课「作业」中的选择题与填空题（单选/多选/判断/填空）："
+    "提取题目(含图片)→大模型解题→填答。若作业含大题/主观题（简答、计算、论述、拍照上传等），"
+    "不会自动作答，而是把题目要求放在 big_questions / big_questions_text 中标准回传，必须转告用户。"
+    "可用 work_id（来自 list_homework）或 title_keyword 指定作业；都不传则取第一份仍可提交的未完成作业。"
+    "submit='auto'（默认）：全部是客观题时自动提交，含大题时只暂存（暂时保存）客观题答案；"
+    "'always'=含大题也提交（大题留空）；'never'=只暂存不提交。dry_run=true 只解题返回答案，不保存不提交。"
+))
+async def solve_homework(course_title: str, work_id: str = "", title_keyword: str = "",
+                         dry_run: bool = False, submit: str = "auto") -> str:
+    try:
+        if not course_title or not course_title.strip():
+            return _error("course_title 不能为空")
+        c = get_client()
+        data = await asyncio.to_thread(c.homework.solve_homework, course_title, work_id or "",
+                                       title_keyword or "", bool(dry_run), submit or "auto")
         return _dumps(data)
     except Exception as exc:
         return _error(str(exc))

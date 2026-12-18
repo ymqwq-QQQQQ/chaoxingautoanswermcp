@@ -118,7 +118,7 @@ class Settings:
     llm_base_url: str = ""
     llm_model: str = ""
     llm_timeout: float = 120.0
-    llm_max_tokens: int = 2048
+    llm_max_tokens: int = 16384       # reasoning models count reasoning tokens here
     # --- Chaoxing request pacing ---
     min_interval: float = 0.25       # seconds between upstream page requests
     max_retries: int = 3
@@ -158,7 +158,7 @@ def load_settings() -> Settings:
                           "AGENTLY_BASE_URL", "CX_LLM_BASE_URL").rstrip("/"),
         llm_model=_get("LLM_MODEL", "DEEPSEEK_MODEL", "AGENTLY_MODEL", "CX_LLM_MODEL"),
         llm_timeout=max(10.0, num("LLM_TIMEOUT", max(10.0, num("CX_LLM_TIMEOUT", 120.0)))),
-        llm_max_tokens=int(max(64, num("LLM_MAX_TOKENS", 2048, int))),
+        llm_max_tokens=int(max(64, num("LLM_MAX_TOKENS", 16384, int))),
         min_interval=max(0.0, num("CX_MIN_INTERVAL", 0.25)),
         max_retries=int(max(0, num("CX_MAX_RETRIES", 3, int))),
         timeout=max(5.0, num("CX_TIMEOUT", 25.0)),

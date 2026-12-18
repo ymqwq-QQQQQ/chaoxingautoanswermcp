@@ -8,6 +8,8 @@
 - 调用**任意 OpenAI 兼容的大模型**（OpenAI / DeepSeek / 智谱 GLM / 通义千问 / Kimi / OpenRouter / 本地 Ollama 等）解题并归一化答案
 - 自动填答、提交、验证任务点是否完成
 - 按**单个任务点**逐个推进（同步单步工具 + 后台任务 + 实时状态查询），每完成一个任务点返回可直接汇报的进度文案
+- 检查**「作业」栏目**（与章节同级）的完成情况（已完成 / 未完成仍可提交 / 未完成但已截止），并自动作答其中**选择题与填空题**；
+  遇到大题/主观题（简答、计算、论述、拍照上传等）不自动作答，而是把题目要求标准回传
 
 > 仅供个人学习辅助使用，请遵守所在学校与平台的使用规范。
 
@@ -19,6 +21,7 @@ client.py            ChaoxingClient：会话/抓取/解析调度/LLM 调用/填�
 ├─ auth.py           登录（账号密码 / 环境变量 Cookie / cookies.json 兜底）与 Cookie 持久化
 ├─ parser.py         课程列表、章节、任务点卡片（cards）、章节测验页面解析
 ├─ solver.py         LLMSolver：OpenAI 兼容 Chat Completions 文本 + 图片解题、答案归一化
+├─ homework.py       作业（「作业」栏目）：列表/状态检查、作业页解析、选择填空题自动作答、大题要求回传
 ├─ font_decoder.py   超星 font-cxsecret 字体混淆离线解码（Noto Sans SC / 思源黑体字形匹配，带缓存）
 └─ config.py         配置中心（.env 支持 KEY=VALUE 与 KEY: VALUE）
 ```
@@ -54,11 +57,19 @@ uv run python test_client.py solve          # 只提取题目并解题、不提�
 uv run python test_client.py submit         # 真实处理一个任务点并提交
 uv run python test_client.py solve "高等数学"   # 指定课程标题（支持模糊匹配）
 
+# 作业工具的直接测试（不经过 MCP）
+uv run python test_homework.py list "高等数学"            # 作业状态检查（单门课）
+uv run python test_homework.py listall                    # 作业状态检查（全部未结束课程）
+uv run python test_homework.py parse "高等数学" <work_id>  # 只解析作业页（不调用大模型）
+uv run python test_homework.py dry "高等数学" <work_id>    # 解题但不保存不提交
+uv run python test_homework.py solve "高等数学" <work_id> auto   # 真实作答（auto/always/never）
+
 # 4. 测试 MCP 协议（用真实 MCP stdio 客户端启动 server.py）
 uv run python test_mcp_client.py            # login_status + get_courses
 uv run python test_mcp_client.py quiz       # 再加 get_quiz（不提交）
 uv run python test_mcp_client.py step       # 再加 solve_task_point dry_run
 uv run python test_mcp_client.py job        # 再加 start_advance_job(limit=1, dry_run)
+uv run python test_mcp_client.py homework "高等数学"   # 再加 list_homework（作业状态）
 ```
 
 ## 配置说明（`.env`）
@@ -111,7 +122,9 @@ LLM_MODEL=gpt-4o-mini
 | 本地 Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b`（视觉：`llava` / `qwen2.5vl`） |
 | 本地 vLLM / LM Studio | `http://127.0.0.1:8000/v1` 等 | 服务中加载的模型名 |
 
-可选调优：`LLM_TIMEOUT`（默认 120 秒）、`LLM_MAX_TOKENS`（默认 2048）。
+可选调优：`LLM_TIMEOUT`（默认 120 秒）、`LLM_MAX_TOKENS`（默认 16384）。
+推理模型（如 `deepseek-flash` / `deepseek-reasoner`）的推理 token 也计入 `max_tokens`，默认值过小会耗尽预算导致空回复；
+若所用服务商限制最大输出长度，可把 `LLM_MAX_TOKENS` 调小（如 2048–4096）。
 旧变量名 `OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`、
 `AGENTLY_BASE_URL`、`AGENTLY_MODEL`、`CX_LLM_*` 仍会作为 fallback 被读取。
 
@@ -128,12 +141,28 @@ LLM_MODEL=gpt-4o-mini
 | `start_advance_job(course_title, limit=0, auto_submit=true, dry_run=false)` | 启动后台任务，按顺序逐个推进多个任务点（一次一个），立即返回 `job_id` |
 | `get_advance_job(job_id)` | 查询后台任务状态、`course_progress`、`results`（每条含 `progress_line`）、剩余未完成数 |
 | `list_advance_jobs()` / `cancel_advance_job(job_id)` | 列出 / 取消后台任务 |
+| `list_homework(course_title="", include_completed=false, refresh=false)` | 检查某门课（`course_title` 留空 = 全部未结束课程）「作业」栏目的完成情况：`completed` 已完成/待批阅、`pending` 未完成仍可提交、`expired` 未完成但时间已结束（已截止） |
+| `solve_homework(course_title, work_id="", title_keyword="", dry_run=false, submit="auto")` | 自动作答「作业」中的**选择题与填空题**（单选/多选/判断/填空）；**大题/主观题**（简答、计算、论述、拍照上传等）不自动作答，把题目要求放进 `big_questions` / `big_questions_text` 标准回传 |
 
 **进度汇报约定**：`solve_task_point` / `get_advance_job` 的每条结果都带 `progress_line`，例如：
 
 > 已完成第 1/12 个任务点：「2.2 劳动的本质、分类及作用」— 提交成功并已验证任务点完成；课程任务点进度 87/166；剩余未完成可做题任务点 11 个
 
 `server.py` 的 instructions 要求智能体每完成一个任务点就立刻把这条进度转告用户，而不是等整批结束。
+
+### 作业（「作业」栏目）工具
+
+- `list_homework(course_title="", include_completed=false, refresh=false)`
+  - `course_title` 留空 = 扫描全部未结束课程（结果缓存 120 秒）；传课程标题（模糊匹配）= 只查该门课。
+  - 每条作业三种状态：`completed`（列表显示 已完成/待批阅/已批阅）、`pending`（未交且作业页仍可作答，即使页面上的截止时间已过）、`expired`（未交且作业页只读，已截止）。同一 `workId` 的「互评」行会合并去重。
+  - 附带 `counts`（`total/completed/pending/expired/unknown`）、`progress_text`（如 `15/20`）、`deadline`（`start/end/remaining_seconds/passed`）、`question_count`、`full_score`、`page_type`。
+- `solve_homework(course_title, work_id="", title_keyword="", dry_run=false, submit="auto")`
+  - 可用 `work_id`（来自 `list_homework`）或 `title_keyword` 指定作业；都不传则取第一份仍可提交的未完成作业。
+  - 只自动作答**选择题与填空题**（`qtype` 0 单选 / 1 多选 / 2 填空 / 3 判断），答案按随机选项的 `data` 值提交（选项顺序每次刷新都会变）。
+  - **大题/主观题**（简答、计算、论述、拍照上传等）不自动作答：题目要求通过 `big_questions`（结构化）与 `big_questions_text`（可直接转告用户的文本）标准回传，包含题干文字、图片 URL、题型、分值和要求说明。
+  - `submit="auto"`（默认）：全部是客观题 → 自动提交；含大题 → 只「暂时保存」（`pyFlag=1`）客观题答案，用户完成大题后自行提交。`"always"` 含大题也提交（大题留空）；`"never"` 只暂存；`dry_run=true` 只解题不写服务器。
+  - 已截止 / 已提交的只读作业页：返回 `status` 为 `expired` / `already_submitted`，并附全部题目的 `requirements` / `requirements_text`。
+  - 解题按 3 题一批调用大模型（单批失败自动二分重试）；返回 `{status, message, progress_line, homework, objective_questions, big_questions, big_questions_text, submit, verify}`。
 
 ## 接入 Hermes Agent
 
@@ -145,7 +174,7 @@ hermes config set mcp_servers.chaoxing.args '["<PROJECT_DIR>/server.py"]'
 hermes config set mcp_servers.chaoxing.timeout 300
 hermes config set mcp_servers.chaoxing.connect_timeout 60
 hermes config set mcp_servers.chaoxing.env.CX_DATA_DIR "<HOME>/.chaoxing-mcp"
-hermes mcp test chaoxing        # 期望：Connected + Tools discovered: 10
+hermes mcp test chaoxing        # 期望：Connected + Tools discovered: 12
 ```
 
 - macOS / Linux 的 Python 路径是 `.venv/bin/python`。
@@ -169,17 +198,26 @@ hermes mcp test chaoxing        # 期望：Connected + Tools discovered: 10
 - 提交与验证：先 `GET /mooc-ans/work/validate`，再 `POST addStudentWorkNewWeb?...`（form data = 页面 hidden 字段 +
   `answer<qid>` / `answertype<qid>` + `answerwqbid`；填空题写入 `answerEditor<qid><n>`），
   成功后重新读取章节卡片确认任务点状态并刷新课程总体进度。
+- 作业：`stucoursemiddle` → `stu` 页隐藏 `#workEnc` → `GET /mooc-ans/mooc2/work/list?courseId=&classId=&cpi=&enc=<workEnc>&status=0&pageNum=N`
+  解析作业列表（进度 `div.work-progress-box`）；点开作业 `GET /mooc-ans/mooc2/work/task?...` 跟随 302：
+  落到 `/work/dowork` = 仍可作答（`div.singleQuesId`、选项 `span.num_option[data]`），`/work/preview` 或 `/work/view` = 已截止/只读。
+  作答页 `form#submitForm` → POST `form.action + "&ua=pc&formType=post&saveStatus=1&version=1"`；
+  「暂时保存」再加 `&pyFlag=1` 且表单 `pyFlag=1`，提交时 `pyFlag=""`；提交前同样先 `validate`（`status=2` 需验证码则中止）。
 
 ## 题型支持
 
 - 已支持：单选题（0）、多选题（1）、判断题（3）、填空题（2，支持多空 `||` 分隔）、简答/论述等文字题（写入 `answer<qid>`）。
 - 尽力而为：连线、排序、完形填空、阅读理解等特殊题型没有专门的结构化处理，可能以文本题方式作答或返回未完成。
+- 作业工具：只自动作答选择题/填空题（单选、多选、判断、填空）；简答、计算、论述、拍照上传等大题只回传题目要求，不自动作答、不自动提交。
 
 ## 已知限制
 
 - 视频、文档、阅读类任务点**不会**自动完成，会以 `solvable=false` 出现在任务列表中并说明原因。
 - `stu-job-info` 只会返回部分课程的任务点进度；没有进度数据的课程 `progress_known=false`。
-- 超星页面结构可能随版本变化，若接口返回异常请更新 `parser.py` / `client.py` 中的路径与参数。
+- 超星页面结构可能随版本变化，若接口返回异常请更新 `parser.py` / `client.py` / `homework.py` 中的路径与参数。
+- 作业提交若遇到超星验证码（`/work/validate` 返回 `status=2`）会中止并提示手动提交；`submit="always"` 时大题会留空提交，可能影响得分，按需使用。
+- 作业选项为随机顺序（`randomOptions=true`）：同一作业每次打开选项顺序不同，必须以当次解析的 `data` 值为准。
+- 推理模型（如 `deepseek-flash`）的推理 token 计入 `max_tokens`，过小（如 2048）会被推理耗尽导致空回复；本仓库默认 `LLM_MAX_TOKENS=16384`（`.env` 可覆盖，限制最大输出长度的服务商请调小）。
 - 仅用于个人学习辅助；自动答题结果不保证正确，请自行核对。
 
 ## 目录结构
@@ -191,9 +229,11 @@ hermes mcp test chaoxing        # 期望：Connected + Tools discovered: 10
 ├─ auth.py                   # 登录与会话
 ├─ parser.py                 # HTML 解析
 ├─ solver.py                 # OpenAI 兼容模型解题
+├─ homework.py               # 作业（「作业」栏目）状态检查与选择/填空自动作答
 ├─ font_decoder.py           # font-cxsecret 字体解码
 ├─ config.py                 # 配置加载
 ├─ test_client.py            # 直接客户端测试
+├─ test_homework.py          # 作业工具直接测试
 ├─ test_mcp_client.py        # MCP stdio 客户端测试
 ├─ .env.example              # 环境变量模板
 ├─ hermes_config_example.yaml

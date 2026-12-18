@@ -31,6 +31,7 @@ import httpx
 from auth import AuthError, SessionManager
 from config import Settings, load_settings
 from font_decoder import FontDecoder
+from homework import HomeworkService
 from parser import (clean_text, extract_marg, parse_cards_attachments, parse_chapters_html,
                     parse_courses_html, parse_work_page)
 from solver import LLMSolver, SolverError
@@ -76,6 +77,8 @@ class ChaoxingClient:
             timeout=self.settings.llm_timeout,
             max_tokens=self.settings.llm_max_tokens,
         )
+        # 作业 (course-level homework) tools live in homework.py, attached here
+        self.homework = HomeworkService(self)
         self._courses: list[dict[str, Any]] = []
         self._courses_at: float = 0.0
         self._chapter_cache: dict[str, dict[str, Any]] = {}

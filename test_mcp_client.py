@@ -5,6 +5,7 @@ Usage:
   uv run python test_mcp_client.py quiz "课程名"     # + get_quiz for that course (no submit)
   uv run python test_mcp_client.py step "课程名"     # + solve_task_point dry_run (no submit)
   uv run python test_mcp_client.py job "课程名"      # + start_advance_job(limit=1, dry_run)
+  uv run python test_mcp_client.py homework "课程名" # + list_homework (作业 status)
 
 When no course title is given for quiz/step/job, the first unfinished course is used.
 """
@@ -80,6 +81,8 @@ async def main() -> None:
                 await call("get_quiz", {"course_title": course})
             if mode == "status":
                 await call("list_advance_jobs", {})
+            if mode == "homework" and course:
+                await call("list_homework", {"course_title": course})
             if mode == "step" and course:
                 await call("solve_task_point", {"course_title": course, "dry_run": True, "auto_submit": False})
             if mode == "job" and course:
